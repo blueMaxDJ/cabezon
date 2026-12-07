@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Caltrain</string>
+    <string name="widget_name">SF ↔ Redwood City</string>
+    <string name="widget_description">Next Caltrain departures between San Francisco and Redwood City.</string>
+</resources>
