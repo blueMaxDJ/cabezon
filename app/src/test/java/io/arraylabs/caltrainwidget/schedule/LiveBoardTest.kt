@@ -43,13 +43,14 @@ class LiveBoardTest {
             LiveCall(Stops.SF_SOUTH, "124", "Local Weekday", Direction.SOUTH, null, delayedDepart),
             LiveCall(Stops.RWC_SOUTH, "124", "Local Weekday", Direction.SOUTH, delayedArrive, delayedArrive.plusSeconds(60)),
         )
-        val board = liveBoard(index, calls, depart.minusSeconds(10 * 60))
-        assertEquals("124", board.south!!.number)
-        assertTrue(board.south!!.live)
-        assertEquals(delayedDepart, board.south!!.depart)
-        assertEquals(delayedArrive, board.south!!.arrive)
-        assertEquals("Local", board.south!!.service)
-        assertFalse(board.north!!.live)
+        val board = liveBoard(index, calls, depart.minusSeconds(10 * 60), Place.SAN_FRANCISCO)
+        assertEquals("124", board.trains[0].number)
+        assertTrue(board.trains[0].live)
+        assertEquals(delayedDepart, board.trains[0].depart)
+        assertEquals(delayedArrive, board.trains[0].arrive)
+        assertEquals("Local", board.trains[0].service)
+        assertEquals(2, board.trains.size)
+        assertFalse(board.trains[1].live)
     }
 
     @Test
@@ -64,18 +65,20 @@ class LiveBoardTest {
         val calls = listOf(
             LiveCall(Stops.RWC_NORTH, "123", "Local Weekday", Direction.NORTH, delayedDepart.minusSeconds(60), delayedDepart),
         )
-        val board = liveBoard(index, calls, depart.minusSeconds(5 * 60))
-        assertEquals(delayedDepart, board.north!!.depart)
-        assertEquals(arrive.plusSeconds(90), board.north!!.arrive)
-        assertTrue(board.north!!.live)
+        val board = liveBoard(index, calls, depart.minusSeconds(5 * 60), Place.REDWOOD_CITY)
+        assertEquals(delayedDepart, board.trains[0].depart)
+        assertEquals(arrive.plusSeconds(90), board.trains[0].arrive)
+        assertTrue(board.trains[0].live)
     }
 
     @Test
     fun emptyLiveFeedUsesTheTimetable() {
         val now = Instant.parse("2026-12-07T15:30:00Z")
-        val board = liveBoard(index, emptyList(), now)
+        val board = liveBoard(index, emptyList(), now, Place.SAN_FRANCISCO)
         val scheduled = NextTrain.next(index, Stops.SF_SOUTH, Stops.RWC_SOUTH, Direction.SOUTH, now)
-        assertEquals(scheduled, board.south)
-        assertFalse(board.south!!.live)
+        assertEquals(scheduled, board.trains[0])
+        assertEquals(2, board.trains.size)
+        assertFalse(board.trains[0].live)
+        assertFalse(board.trains[1].live)
     }
 }

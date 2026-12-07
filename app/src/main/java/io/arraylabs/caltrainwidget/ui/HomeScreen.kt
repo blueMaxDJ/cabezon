@@ -1,9 +1,15 @@
 package io.arraylabs.caltrainwidget.ui
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,19 +25,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.arraylabs.caltrainwidget.data.BoardLoader
+import io.arraylabs.caltrainwidget.data.Here
 import io.arraylabs.caltrainwidget.schedule.Board
 import io.arraylabs.caltrainwidget.schedule.Train
 import io.arraylabs.caltrainwidget.schedule.arriveLabel
@@ -52,12 +65,51 @@ fun HomeScreen() {
     var tick by remember { mutableIntStateOf(0) }
     var board by remember { mutableStateOf<Board?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var located by remember { mutableStateOf(Here.canLocate(context)) }
+    var background by remember { mutableStateOf(Here.allowsBackground(context)) }
     val scope = rememberCoroutineScope()
+    val backgroundPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        background = Here.allowsBackground(context)
+        tick++
+    }
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        located = granted || Here.canLocate(context)
+        tick++
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val locatedNow = rememberUpdatedState(located)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
+            val can = Here.canLocate(context)
+            background = Here.allowsBackground(context)
+            if (can && !locatedNow.value) {
+                located = true
+                tick++
+            } else {
+                located = can
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!located) locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
 
     LaunchedEffect(tick) {
         try {
-            board = withContext(Dispatchers.Default) { BoardLoader.load(context) }
+            board = withContext(Dispatchers.Default) { BoardLoader.load(context, freshLocation = true) }
             error = null
+            withContext(Dispatchers.IO) {
+                runCatching { WidgetRefresh.refresh(context.applicationContext) }
+            }
         } catch (thrown: Throwable) {
             error = thrown.message ?: "Couldn't read the schedule"
         }
@@ -79,21 +131,45 @@ fun HomeScreen() {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "San Francisco ↔ Redwood City",
+                text = board?.place?.let { "From ${it.title}" } ?: "San Francisco or Redwood City",
                 style = MaterialTheme.typography.titleMedium,
             )
             when {
                 error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
                 board == null -> CircularProgressIndicator()
+                !located -> {
+                    Text("Allow location so the next two trains are from the station you're near.")
+                    Button(
+                        onClick = { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Allow location")
+                    }
+                    TextButton(
+                        onClick = { openLocationSettings(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open settings")
+                    }
+                }
                 else -> {
                     val shown = board!!
+                    val place = shown.place
                     Text(
                         text = "${sourceLabel(shown)} · as of ${clockLabel(shown.now, shown.zone)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TrainCard("SF → Redwood City", shown.south, shown)
-                    TrainCard("Redwood City → SF", shown.north, shown)
+                    if (place == null) {
+                        Text("Waiting for a location fix.")
+                    } else {
+                        Text(
+                            text = "Next two trains to ${place.toward}",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        TrainCard("Next", shown.trains.getOrNull(0), shown, place.toward)
+                        TrainCard("Following", shown.trains.getOrNull(1), shown, place.toward)
+                    }
                 }
             }
             Button(
@@ -115,6 +191,19 @@ fun HomeScreen() {
             ) {
                 Text("Refresh")
             }
+            if (located && !background) {
+                TextButton(
+                    onClick = { backgroundPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Allow location all the time")
+                }
+                Text(
+                    text = "The widget can then switch between San Francisco and Redwood City while the app is closed. Choose Allow all the time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 text = "Times are live predictions from Caltrain. A train marked Scheduled is from the timetable because it was not in the live feed. Long-press the home screen and choose Widgets if the button doesn't place it.",
                 style = MaterialTheme.typography.bodySmall,
@@ -125,7 +214,7 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun TrainCard(title: String, train: Train?, board: Board) {
+private fun TrainCard(title: String, train: Train?, board: Board, station: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -158,12 +247,19 @@ private fun TrainCard(title: String, train: Train?, board: Board) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = arriveLabel(train, board.zone),
+                text = arriveLabel(train, board.zone, station),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+private fun openLocationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+    }
+    context.startActivity(intent)
 }
 
 private fun requestPin(context: Context) {

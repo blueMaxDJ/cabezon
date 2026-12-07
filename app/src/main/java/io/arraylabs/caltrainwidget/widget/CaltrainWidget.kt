@@ -24,6 +24,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -32,15 +33,13 @@ import io.arraylabs.caltrainwidget.MainActivity
 import io.arraylabs.caltrainwidget.data.BoardLoader
 import io.arraylabs.caltrainwidget.schedule.Board
 import io.arraylabs.caltrainwidget.schedule.Train
-import io.arraylabs.caltrainwidget.schedule.arriveLabel
-import io.arraylabs.caltrainwidget.schedule.clockLabel
-import io.arraylabs.caltrainwidget.schedule.departLabel
-import io.arraylabs.caltrainwidget.schedule.relativeLabel
-import io.arraylabs.caltrainwidget.schedule.sourceLabel
-import io.arraylabs.caltrainwidget.schedule.trainMeta
+import io.arraylabs.caltrainwidget.schedule.Place
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 
 private val CaltrainRed = ColorProvider(Color(0xFFCE202F))
 
@@ -87,53 +86,66 @@ class CaltrainWidgetReceiver : GlanceAppWidgetReceiver() {
 @GlanceComposable
 @androidx.compose.runtime.Composable
 private fun WidgetBody(board: Board) {
-    Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .appWidgetBackground()
-            .background(GlanceTheme.colors.widgetBackground)
-            .padding(14.dp)
-            .clickable(actionStartActivity<MainActivity>()),
-    ) {
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    WidgetFrame {
+        val place = board.place
+        if (place == null) {
             Text(
                 text = "Caltrain",
                 style = TextStyle(color = CaltrainRed, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
             )
-            Spacer(GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.height(2.dp))
             Text(
-                text = "${sourceLabel(board)} · ${clockLabel(board.now, board.zone)}",
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                text = "Allow location",
+                style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
                 maxLines = 1,
             )
+        } else {
+            RouteHeader(place, board.trains.any { it.live })
+            Spacer(GlanceModifier.height(6.dp))
+            TrainRow(board.trains.getOrNull(0), board)
+            Spacer(GlanceModifier.height(3.dp))
+            TrainRow(board.trains.getOrNull(1), board)
         }
-        Spacer(GlanceModifier.height(8.dp))
-        DirectionBlock("SF  →  Redwood City", board.south, board)
-        Spacer(GlanceModifier.height(10.dp))
-        DirectionBlock("Redwood City  →  SF", board.north, board)
     }
 }
 
 @GlanceComposable
 @androidx.compose.runtime.Composable
-private fun DirectionBlock(title: String, train: Train?, board: Board) {
-    Text(
-        text = title,
-        style = TextStyle(
-            color = GlanceTheme.colors.onSurface,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-        ),
-        maxLines = 1,
-    )
+private fun RouteHeader(place: Place, live: Boolean) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = routeLabel(place),
+            style = TextStyle(
+                color = GlanceTheme.colors.onSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+        Spacer(GlanceModifier.defaultWeight())
+        Text(
+            text = if (live) "Live" else "Sched",
+            style = TextStyle(
+                color = if (live) CaltrainRed else GlanceTheme.colors.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@GlanceComposable
+@androidx.compose.runtime.Composable
+private fun TrainRow(train: Train?, board: Board) {
     if (train == null) {
         Text(
-            text = "No train scheduled",
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 16.sp),
+            text = "No train",
+            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp),
             maxLines = 1,
         )
         return
@@ -143,51 +155,108 @@ private fun DirectionBlock(title: String, train: Train?, board: Board) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = departLabel(board.now, train.depart, board.zone),
+            text = "${compactClock(train.depart, board.zone)}–${compactClock(train.arrive, board.zone)}",
             style = TextStyle(
                 color = GlanceTheme.colors.onSurface,
-                fontSize = 18.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
+        Spacer(GlanceModifier.width(8.dp))
+        Text(
+            text = shortWait(board.now, train.depart),
+            style = TextStyle(color = CaltrainRed, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            maxLines = 1,
+        )
         Spacer(GlanceModifier.defaultWeight())
         Text(
-            text = relativeLabel(board.now, train.depart, board.zone),
-            style = TextStyle(color = CaltrainRed, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            text = shortMeta(train),
+            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
             maxLines = 1,
         )
     }
-    Text(
-        text = trainMeta(train),
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
-        maxLines = 1,
-    )
-    Text(
-        text = arriveLabel(train, board.zone),
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
-        maxLines = 1,
-    )
 }
 
 @GlanceComposable
 @androidx.compose.runtime.Composable
 private fun MessageBody(message: String) {
+    WidgetFrame {
+        Text(
+            text = "Caltrain",
+            style = TextStyle(color = CaltrainRed, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+        )
+        Spacer(GlanceModifier.height(2.dp))
+        Text(
+            text = message,
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
+            maxLines = 2,
+        )
+    }
+}
+
+@GlanceComposable
+@androidx.compose.runtime.Composable
+private fun WidgetFrame(content: @androidx.compose.runtime.Composable () -> Unit) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .background(GlanceTheme.colors.widgetBackground)
-            .padding(14.dp),
+            .clickable(actionStartActivity<MainActivity>()),
     ) {
-        Text(
-            text = "Caltrain",
-            style = TextStyle(color = CaltrainRed, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        Spacer(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(CaltrainRed),
         )
-        Spacer(GlanceModifier.height(8.dp))
-        Text(
-            text = message,
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
-        )
+        Column(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            content()
+        }
     }
+}
+
+private fun routeLabel(place: Place): String = "${shortPlace(place)} → ${shortToward(place)}"
+
+private fun shortPlace(place: Place): String = when (place) {
+    Place.SAN_FRANCISCO -> "SF"
+    Place.REDWOOD_CITY -> "RWC"
+}
+
+private fun shortToward(place: Place): String = when (place) {
+    Place.SAN_FRANCISCO -> "RWC"
+    Place.REDWOOD_CITY -> "SF"
+}
+
+private fun compactClock(instant: Instant, zone: ZoneId): String {
+    val zoned = instant.plusSeconds(30).atZone(zone)
+    val hour = when (val value = zoned.hour % 12) {
+        0 -> 12
+        else -> value
+    }
+    val minute = zoned.minute.toString().padStart(2, '0')
+    val suffix = if (zoned.hour < 12) "a" else "p"
+    return "$hour:$minute$suffix"
+}
+
+private fun shortWait(now: Instant, depart: Instant): String {
+    val minutes = Duration.between(now, depart).toMinutes().coerceAtLeast(0)
+    if (minutes < 1) return "now"
+    if (minutes < 60) return "${minutes}m"
+    val hours = minutes / 60
+    val remainder = minutes % 60
+    return if (remainder == 0L) "${hours}h" else "${hours}h ${remainder}m"
+}
+
+private fun shortMeta(train: Train): String {
+    val scheduled = if (train.live) "" else " · Sch"
+    return "#${train.number} ${train.service}$scheduled"
 }

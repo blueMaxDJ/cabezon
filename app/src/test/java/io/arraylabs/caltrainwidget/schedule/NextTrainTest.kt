@@ -2,6 +2,7 @@ package io.arraylabs.caltrainwidget.schedule
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.Instant
@@ -30,6 +31,41 @@ class NextTrainTest {
         assertEquals("Local", north.service)
         assertEquals(zoned(2026, 12, 6, 21, 2), north.depart)
         assertEquals(zoned(2026, 12, 6, 21, 46), north.arrive)
+    }
+
+    @Test
+    fun sundayEveningListsTheNextTwoFromEachStation() {
+        val now = zoned(2026, 12, 6, 20, 44)
+        val fromSanFrancisco = NextTrain.upcoming(
+            index,
+            Stops.SF_SOUTH,
+            Stops.RWC_SOUTH,
+            Direction.SOUTH,
+            now,
+            limit = 2,
+        )
+        assertEquals(listOf("654", "656"), fromSanFrancisco.map { it.number })
+        assertEquals(zoned(2026, 12, 6, 21, 25), fromSanFrancisco[1].depart)
+
+        val fromRedwoodCity = NextTrain.upcoming(
+            index,
+            Stops.RWC_NORTH,
+            Stops.SF_NORTH,
+            Direction.NORTH,
+            now,
+            limit = 2,
+        )
+        assertEquals("655", fromRedwoodCity[0].number)
+        assertEquals(2, fromRedwoodCity.size)
+        assertTrue(fromRedwoodCity[1].depart.isAfter(fromRedwoodCity[0].depart))
+    }
+
+    @Test
+    fun nearerStationIsSanFranciscoOrRedwoodCity() {
+        assertEquals(Place.SAN_FRANCISCO, nearerPlace(37.776439, -122.394323))
+        assertEquals(Place.REDWOOD_CITY, nearerPlace(37.485958, -122.231934))
+        assertEquals(Place.SAN_FRANCISCO, nearerPlace(37.79, -122.40))
+        assertEquals(Place.REDWOOD_CITY, nearerPlace(37.48, -122.23))
     }
 
     @Test

@@ -11,6 +11,10 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 object Stops {
     const val SF_NORTH = "70011"
@@ -26,6 +30,47 @@ object Direction {
     const val SOUTH = 1
 }
 
+enum class Place(
+    val title: String,
+    val toward: String,
+    val origin: String,
+    val destination: String,
+    val direction: Int,
+    val latitude: Double,
+    val longitude: Double,
+) {
+    SAN_FRANCISCO(
+        "San Francisco",
+        "Redwood City",
+        Stops.SF_SOUTH,
+        Stops.RWC_SOUTH,
+        Direction.SOUTH,
+        37.776439,
+        -122.394323,
+    ),
+    REDWOOD_CITY(
+        "Redwood City",
+        "San Francisco",
+        Stops.RWC_NORTH,
+        Stops.SF_NORTH,
+        Direction.NORTH,
+        37.485958,
+        -122.231934,
+    ),
+}
+
+fun nearerPlace(latitude: Double, longitude: Double): Place =
+    Place.entries.minBy { haversineMeters(latitude, longitude, it.latitude, it.longitude) }
+
+private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val earth = 6_371_000.0
+    val latDelta = Math.toRadians(lat2 - lat1)
+    val lonDelta = Math.toRadians(lon2 - lon1)
+    val a = sin(latDelta / 2) * sin(latDelta / 2) +
+        cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(lonDelta / 2) * sin(lonDelta / 2)
+    return 2 * earth * atan2(sqrt(a), sqrt(1 - a))
+}
+
 data class Train(
     val number: String,
     val service: String,
@@ -36,10 +81,11 @@ data class Train(
 )
 
 data class Board(
-    val south: Train?,
-    val north: Train?,
+    val place: Place?,
+    val trains: List<Train>,
     val now: Instant,
     val zone: ZoneId,
+    val liveFailed: Boolean = false,
 )
 
 data class ScheduleIndex(
@@ -182,9 +228,18 @@ object NextTrain {
         destination: String,
         directionId: Int,
         now: Instant,
-    ): Train? {
+    ): Train? = upcoming(index, origin, destination, directionId, now, limit = 1).firstOrNull()
+
+    fun upcoming(
+        index: ScheduleIndex,
+        origin: String,
+        destination: String,
+        directionId: Int,
+        now: Instant,
+        limit: Int,
+    ): List<Train> {
+        val found = mutableListOf<Train>()
         val localDate = now.atZone(index.zone).toLocalDate()
-        var best: Train? = null
         for (offset in -1L..2L) {
             val serviceDate = localDate.plusDays(offset)
             val active = index.servicesOn(serviceDate)
@@ -197,11 +252,10 @@ object NextTrain {
                 val depart = gtfsInstant(serviceDate, from.departure, index.zone)
                 if (depart.isBefore(now)) continue
                 val arrive = gtfsInstant(serviceDate, to.arrival, index.zone)
-                val candidate = Train(trip.number, trip.service, trip.headsign, depart, arrive)
-                if (best == null || candidate.depart < best.depart) best = candidate
+                found += Train(trip.number, trip.service, trip.headsign, depart, arrive)
             }
         }
-        return best
+        return found.sortedBy { it.depart }.distinctBy { it.number }.take(limit)
     }
 }
 
@@ -267,12 +321,12 @@ fun trainMeta(train: Train): String {
     return "#${train.number} · ${train.service}$destination$scheduled"
 }
 
-fun sourceLabel(board: Board): String {
-    val live = board.south?.live == true || board.north?.live == true
-    return if (live) "Live" else "Scheduled"
-}
+fun sourceLabel(board: Board): String = if (board.trains.any { it.live }) "Live" else "Scheduled"
 
-fun arriveLabel(train: Train, zone: ZoneId): String = "Arrives ${clockLabel(train.arrive, zone)}"
+fun arriveLabel(train: Train, zone: ZoneId, station: String = ""): String {
+    val where = if (station.isBlank()) "" else "$station "
+    return "Arrives $where${clockLabel(train.arrive, zone)}"
+}
 
 internal fun parseCsv(text: String): List<Map<String, String>> {
     if (text.isBlank()) return emptyList()

@@ -80,15 +80,14 @@ object WidgetRefresh {
 }
 
 fun nextTrigger(board: Board?, now: Instant): Instant {
-    val departures = listOfNotNull(board?.south?.depart, board?.north?.depart).filter { it.isAfter(now) }
+    if (board?.liveFailed == true) return now.plusSeconds(15)
+    val departures = board?.trains.orEmpty().map { it.depart }.filter { it.isAfter(now) }
     val nearest = departures.minOrNull()
     val until = nearest?.let { Duration.between(now, it) }
-    val live = board?.south?.live == true || board?.north?.live == true
+    val live = board?.trains.orEmpty().any { it.live }
     val wait = when {
         until == null -> Duration.ofMinutes(15)
-        live && until < Duration.ofHours(3) -> Duration.ofMinutes(1)
-        until < Duration.ofMinutes(45) -> Duration.ofMinutes(1)
-        until < Duration.ofHours(3) -> Duration.ofMinutes(5)
+        !live || until < Duration.ofHours(3) -> Duration.ofMinutes(1)
         else -> Duration.ofMinutes(15)
     }
     val periodic = now.plus(wait)

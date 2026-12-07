@@ -36,43 +36,33 @@ fun parseLiveCalls(json: String): List<LiveCall> {
     return calls.filter { it.stopId.isNotEmpty() && it.tripId.isNotEmpty() }
 }
 
-fun liveBoard(index: ScheduleIndex, calls: List<LiveCall>, now: Instant): Board {
+fun liveBoard(index: ScheduleIndex, calls: List<LiveCall>, now: Instant, place: Place): Board {
+    val live = upcomingLive(index, calls, place, now)
+    val scheduled = NextTrain.upcoming(index, place.origin, place.destination, place.direction, now, limit = 6)
+    val merged = linkedMapOf<String, Train>()
+    for (train in scheduled) merged[train.number] = train
+    for (train in live) merged[train.number] = train
     return Board(
-        south = liveOrScheduled(index, calls, Stops.SF_SOUTH, Stops.RWC_SOUTH, Direction.SOUTH, now),
-        north = liveOrScheduled(index, calls, Stops.RWC_NORTH, Stops.SF_NORTH, Direction.NORTH, now),
+        place = place,
+        trains = merged.values.sortedBy { it.depart }.take(2),
         now = now,
         zone = index.zone,
     )
 }
 
-private fun liveOrScheduled(
+private fun upcomingLive(
     index: ScheduleIndex,
     calls: List<LiveCall>,
-    origin: String,
-    destination: String,
-    directionId: Int,
+    place: Place,
     now: Instant,
-): Train? {
-    val live = nextLive(index, calls, origin, destination, directionId, now)
-    if (live != null) return live
-    return NextTrain.next(index, origin, destination, directionId, now)
-}
-
-private fun nextLive(
-    index: ScheduleIndex,
-    calls: List<LiveCall>,
-    origin: String,
-    destination: String,
-    directionId: Int,
-    now: Instant,
-): Train? {
-    val atDestination = calls.filter { it.stopId == destination }.associateBy { it.tripId }
-    var best: Train? = null
+): List<Train> {
+    val atDestination = calls.filter { it.stopId == place.destination }.associateBy { it.tripId }
+    val best = mutableMapOf<String, Train>()
     for (call in calls) {
-        if (call.stopId != origin || call.directionId != directionId) continue
+        if (call.stopId != place.origin || call.directionId != place.direction) continue
         val depart = call.departure ?: call.arrival ?: continue
         if (depart.isBefore(now.minusSeconds(30))) continue
-        val scheduled = scheduledTimes(index, call.tripId, origin, destination, directionId, depart)
+        val scheduled = scheduledTimes(index, call.tripId, place.origin, place.destination, place.direction, depart)
         val destinationCall = atDestination[call.tripId]
         val arrive = destinationCall?.arrival
             ?: destinationCall?.departure
@@ -86,9 +76,10 @@ private fun nextLive(
             arrive = arrive,
             live = true,
         )
-        if (best == null || candidate.depart < best.depart) best = candidate
+        val previous = best[call.tripId]
+        if (previous == null || candidate.depart < previous.depart) best[call.tripId] = candidate
     }
-    return best
+    return best.values.sortedBy { it.depart }
 }
 
 private data class ScheduledPass(
