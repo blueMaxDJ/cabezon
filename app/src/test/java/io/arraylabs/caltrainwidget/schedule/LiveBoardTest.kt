@@ -43,7 +43,7 @@ class LiveBoardTest {
             LiveCall(Stops.SF_SOUTH, "124", "Local Weekday", Direction.SOUTH, null, delayedDepart),
             LiveCall(Stops.RWC_SOUTH, "124", "Local Weekday", Direction.SOUTH, delayedArrive, delayedArrive.plusSeconds(60)),
         )
-        val board = liveBoard(index, calls, depart.minusSeconds(10 * 60), Place.SAN_FRANCISCO)
+        val board = liveBoard(index, calls, depart.minusSeconds(10 * 60), tripPlace(Stations.sanFrancisco, Stations.redwoodCity))
         assertEquals("124", board.trains[0].number)
         assertTrue(board.trains[0].live)
         assertEquals(delayedDepart, board.trains[0].depart)
@@ -65,7 +65,7 @@ class LiveBoardTest {
         val calls = listOf(
             LiveCall(Stops.RWC_NORTH, "123", "Local Weekday", Direction.NORTH, delayedDepart.minusSeconds(60), delayedDepart),
         )
-        val board = liveBoard(index, calls, depart.minusSeconds(5 * 60), Place.REDWOOD_CITY)
+        val board = liveBoard(index, calls, depart.minusSeconds(5 * 60), tripPlace(Stations.redwoodCity, Stations.sanFrancisco))
         assertEquals(delayedDepart, board.trains[0].depart)
         assertEquals(arrive.plusSeconds(90), board.trains[0].arrive)
         assertTrue(board.trains[0].live)
@@ -74,7 +74,7 @@ class LiveBoardTest {
     @Test
     fun emptyLiveFeedUsesTheTimetable() {
         val now = Instant.parse("2026-12-07T15:30:00Z")
-        val board = liveBoard(index, emptyList(), now, Place.SAN_FRANCISCO)
+        val board = liveBoard(index, emptyList(), now, tripPlace(Stations.sanFrancisco, Stations.redwoodCity))
         val scheduled = NextTrain.next(index, Stops.SF_SOUTH, Stops.RWC_SOUTH, Direction.SOUTH, now)
         assertEquals(scheduled, board.trains[0])
         assertEquals(2, board.trains.size)

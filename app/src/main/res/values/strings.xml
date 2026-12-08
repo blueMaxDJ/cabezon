@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Caltrain</string>
     <string name="widget_name">Next two trains</string>
-    <string name="widget_description">The next two Caltrain departures from San Francisco or Redwood City, whichever is closer.</string>
+    <string name="widget_description">Trains between your home and work stations. Between them, one train each way.</string>
 </resources>

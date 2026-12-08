@@ -11,10 +11,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 object Stops {
     const val SF_NORTH = "70011"
@@ -22,53 +18,11 @@ object Stops {
     const val RWC_NORTH = "70141"
     const val RWC_SOUTH = "70142"
 
-    val kept = setOf(SF_NORTH, SF_SOUTH, RWC_NORTH, RWC_SOUTH)
 }
 
 object Direction {
     const val NORTH = 0
     const val SOUTH = 1
-}
-
-enum class Place(
-    val title: String,
-    val toward: String,
-    val origin: String,
-    val destination: String,
-    val direction: Int,
-    val latitude: Double,
-    val longitude: Double,
-) {
-    SAN_FRANCISCO(
-        "San Francisco",
-        "Redwood City",
-        Stops.SF_SOUTH,
-        Stops.RWC_SOUTH,
-        Direction.SOUTH,
-        37.776439,
-        -122.394323,
-    ),
-    REDWOOD_CITY(
-        "Redwood City",
-        "San Francisco",
-        Stops.RWC_NORTH,
-        Stops.SF_NORTH,
-        Direction.NORTH,
-        37.485958,
-        -122.231934,
-    ),
-}
-
-fun nearerPlace(latitude: Double, longitude: Double): Place =
-    Place.entries.minBy { haversineMeters(latitude, longitude, it.latitude, it.longitude) }
-
-private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val earth = 6_371_000.0
-    val latDelta = Math.toRadians(lat2 - lat1)
-    val lonDelta = Math.toRadians(lon2 - lon1)
-    val a = sin(latDelta / 2) * sin(latDelta / 2) +
-        cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(lonDelta / 2) * sin(lonDelta / 2)
-    return 2 * earth * atan2(sqrt(a), sqrt(1 - a))
 }
 
 data class Train(
@@ -80,12 +34,20 @@ data class Train(
     val live: Boolean = false,
 )
 
+data class Leg(
+    val destination: Station,
+    val train: Train?,
+)
+
 data class Board(
     val place: Place?,
     val trains: List<Train>,
     val now: Instant,
     val zone: ZoneId,
     val liveFailed: Boolean = false,
+    val boarding: Station? = null,
+    val bothWays: Boolean = false,
+    val legs: List<Leg> = emptyList(),
 )
 
 data class ScheduleIndex(
@@ -198,7 +160,7 @@ object Gtfs {
         val visits = mutableMapOf<String, MutableList<StopVisit>>()
         for (row in parseCsv(files["stop_times.txt"].orEmpty())) {
             val stopId = row.getValue("stop_id")
-            if (stopId !in Stops.kept) continue
+            if (stopId !in Stations.stopIds) continue
             val tripId = row.getValue("trip_id")
             if (tripId !in trips) continue
             visits.getOrPut(tripId) { mutableListOf() }.add(

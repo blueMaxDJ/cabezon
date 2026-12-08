@@ -96,29 +96,37 @@ private fun WidgetBody(board: Board) {
             )
             Spacer(GlanceModifier.height(2.dp))
             Text(
-                text = "Allow location",
+                text = "Choose home and work",
                 style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
                 maxLines = 1,
             )
         } else {
-            RouteHeader(place, board.trains.any { it.live })
+            val live = board.trains.any { it.live }
+            val title = if (board.bothWays) {
+                board.boarding?.short ?: place.station.short
+            } else {
+                routeLabel(place)
+            }
+            RouteHeader(title, live)
             Spacer(GlanceModifier.height(6.dp))
-            TrainRow(board.trains.getOrNull(0), board)
+            val first = board.legs.getOrNull(0)
+            val second = board.legs.getOrNull(1)
+            TrainRow(first?.train ?: board.trains.getOrNull(0), board, if (board.bothWays) first?.destination?.short else null)
             Spacer(GlanceModifier.height(3.dp))
-            TrainRow(board.trains.getOrNull(1), board)
+            TrainRow(second?.train ?: board.trains.getOrNull(1), board, if (board.bothWays) second?.destination?.short else null)
         }
     }
 }
 
 @GlanceComposable
 @androidx.compose.runtime.Composable
-private fun RouteHeader(place: Place, live: Boolean) {
+private fun RouteHeader(title: String, live: Boolean) {
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = routeLabel(place),
+            text = title,
             style = TextStyle(
                 color = GlanceTheme.colors.onSurface,
                 fontSize = 14.sp,
@@ -141,7 +149,7 @@ private fun RouteHeader(place: Place, live: Boolean) {
 
 @GlanceComposable
 @androidx.compose.runtime.Composable
-private fun TrainRow(train: Train?, board: Board) {
+private fun TrainRow(train: Train?, board: Board, label: String? = null) {
     if (train == null) {
         Text(
             text = "No train",
@@ -154,6 +162,14 @@ private fun TrainRow(train: Train?, board: Board) {
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (label != null) {
+            Text(
+                text = label,
+                style = TextStyle(color = CaltrainRed, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(8.dp))
+        }
         Text(
             text = "${compactClock(train.depart, board.zone)}–${compactClock(train.arrive, board.zone)}",
             style = TextStyle(
@@ -224,17 +240,7 @@ private fun WidgetFrame(content: @androidx.compose.runtime.Composable () -> Unit
     }
 }
 
-private fun routeLabel(place: Place): String = "${shortPlace(place)} → ${shortToward(place)}"
-
-private fun shortPlace(place: Place): String = when (place) {
-    Place.SAN_FRANCISCO -> "SF"
-    Place.REDWOOD_CITY -> "RWC"
-}
-
-private fun shortToward(place: Place): String = when (place) {
-    Place.SAN_FRANCISCO -> "RWC"
-    Place.REDWOOD_CITY -> "SF"
-}
+private fun routeLabel(place: Place): String = "${place.station.short} → ${place.toward.short}"
 
 private fun compactClock(instant: Instant, zone: ZoneId): String {
     val zoned = instant.plusSeconds(30).atZone(zone)

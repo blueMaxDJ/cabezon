@@ -8,15 +8,16 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
-import io.arraylabs.caltrainwidget.schedule.Place
-import io.arraylabs.caltrainwidget.schedule.nearerPlace
+import io.arraylabs.caltrainwidget.schedule.Station
+import io.arraylabs.caltrainwidget.schedule.Stations
+import io.arraylabs.caltrainwidget.schedule.nearestStation
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 object Here {
     private const val PREFS = "station"
-    private const val PLACE = "place"
+    private const val DEPART = "depart"
     private const val FIX_TIME = "fix_time"
 
     fun canLocate(context: Context): Boolean =
@@ -26,25 +27,20 @@ object Here {
     fun allowsBackground(context: Context): Boolean =
         granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 
-    fun place(context: Context, fresh: Boolean): Place? {
-        val saved = saved(context)
+    fun boarding(context: Context, fresh: Boolean, fallback: Station): Station {
+        val saved = Stations.byId[prefs(context).getString(DEPART, null)] ?: fallback
         val savedTime = prefs(context).getLong(FIX_TIME, Long.MIN_VALUE)
         if (!canLocate(context)) return saved
         val location = runCatching { if (fresh) currentLocation(context) else lastKnown(context) }.getOrNull()
         if (location != null && location.time >= savedTime) {
-            val nearer = nearerPlace(location.latitude, location.longitude)
+            val nearest = nearestStation(location.latitude, location.longitude)
             prefs(context).edit()
-                .putString(PLACE, nearer.name)
+                .putString(DEPART, nearest.id)
                 .putLong(FIX_TIME, location.time)
                 .commit()
-            return nearer
+            return nearest
         }
         return saved
-    }
-
-    private fun saved(context: Context): Place? {
-        val name = prefs(context).getString(PLACE, null) ?: return null
-        return Place.entries.firstOrNull { it.name == name }
     }
 
     private fun prefs(context: Context) =

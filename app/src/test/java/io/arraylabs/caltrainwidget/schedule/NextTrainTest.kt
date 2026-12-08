@@ -62,10 +62,41 @@ class NextTrainTest {
 
     @Test
     fun nearerStationIsSanFranciscoOrRedwoodCity() {
-        assertEquals(Place.SAN_FRANCISCO, nearerPlace(37.776439, -122.394323))
-        assertEquals(Place.REDWOOD_CITY, nearerPlace(37.485958, -122.231934))
-        assertEquals(Place.SAN_FRANCISCO, nearerPlace(37.79, -122.40))
-        assertEquals(Place.REDWOOD_CITY, nearerPlace(37.48, -122.23))
+        assertEquals("san_francisco", nearerStation(37.776404, -122.394911, Stations.sanFrancisco, Stations.redwoodCity).id)
+        assertEquals("redwood_city", nearerStation(37.485865, -122.2315, Stations.sanFrancisco, Stations.redwoodCity).id)
+        assertEquals("san_francisco", nearerStation(37.79, -122.40, Stations.sanFrancisco, Stations.redwoodCity).id)
+        assertEquals("redwood_city", nearerStation(37.48, -122.23, Stations.sanFrancisco, Stations.redwoodCity).id)
+    }
+
+    @Test
+    fun belmontBetweenHomeAndWorkShowsBothDirections() {
+        val between = commutePlan(Stations.sanFrancisco, Stations.redwoodCity, Stations.byId.getValue("belmont"))
+        assertEquals(CommuteSide.BETWEEN, between.side)
+        assertEquals("belmont", between.boarding.id)
+
+        val atHome = commutePlan(Stations.sanFrancisco, Stations.redwoodCity, Stations.sanFrancisco)
+        assertEquals(CommuteSide.HOME_SIDE, atHome.side)
+
+        val atWork = commutePlan(Stations.sanFrancisco, Stations.redwoodCity, Stations.redwoodCity)
+        assertEquals(CommuteSide.WORK_SIDE, atWork.side)
+
+        val southOfWork = commutePlan(Stations.sanFrancisco, Stations.redwoodCity, Stations.paloAlto)
+        assertEquals(CommuteSide.WORK_SIDE, southOfWork.side)
+    }
+
+    @Test
+    fun chosenStationsUseThePlatformTowardTheOtherOne() {
+        val south = tripPlace(Stations.sanFrancisco, Stations.paloAlto)
+        assertEquals(Stops.SF_SOUTH, south.origin)
+        assertEquals("70172", south.destination)
+        assertEquals(Direction.SOUTH, south.direction)
+        assertEquals("SF", south.station.short)
+        assertEquals("Palo Alto", south.toward.short)
+
+        val north = tripPlace(Stations.paloAlto, Stations.sanFrancisco)
+        assertEquals("70171", north.origin)
+        assertEquals(Stops.SF_NORTH, north.destination)
+        assertEquals(Direction.NORTH, north.direction)
     }
 
     @Test

@@ -17,8 +17,6 @@ data class LiveSnapshot(
 )
 
 object LiveFeed {
-    private const val SAN_FRANCISCO = "https://www.caltrain.com/gtfs/stops/san_francisco/predictions"
-    private const val REDWOOD_CITY = "https://www.caltrain.com/gtfs/stops/redwood_city/predictions"
     private const val THREAD = "caltrain-live"
 
     private val fetcher = Executors.newSingleThreadExecutor { runnable ->
@@ -29,24 +27,38 @@ object LiveFeed {
     private var cached: List<LiveCall>? = null
 
     @Volatile
+    private var cacheKey: String = ""
+
+    @Volatile
     private var fetchedAt: Instant = Instant.EPOCH
 
     @Volatile
     private var inFlight: Future<LiveSnapshot>? = null
 
-    fun calls(now: Instant = Instant.now()): LiveSnapshot {
-        val recent = freshEnough(now)
+    @Volatile
+    private var inFlightKey: String = ""
+
+    fun calls(now: Instant = Instant.now(), slugs: List<String>): LiveSnapshot {
+        val key = slugs.distinct().sorted().joinToString(",")
+        val recent = freshEnough(now, key)
         if (recent != null && Duration.between(fetchedAt, now) < Duration.ofSeconds(45)) {
             return LiveSnapshot(recent, failed = false)
         }
         val flight = synchronized(this) {
-            inFlight ?: fetcher.submit<LiveSnapshot> { load(now) }.also { inFlight = it }
+            if (inFlight != null && inFlightKey == key) {
+                inFlight!!
+            } else {
+                fetcher.submit<LiveSnapshot> { load(now, slugs, key) }.also {
+                    inFlight = it
+                    inFlightKey = key
+                }
+            }
         }
         return try {
             flight.get(20, TimeUnit.SECONDS)
         } catch (error: Exception) {
             Log.w("CaltrainWidget", "Live predictions failed: ${error.javaClass.simpleName}: ${error.message}")
-            freshEnough(now)?.let { LiveSnapshot(it, failed = false) } ?: LiveSnapshot(emptyList(), failed = true)
+            freshEnough(now, key)?.let { LiveSnapshot(it, failed = false) } ?: LiveSnapshot(emptyList(), failed = true)
         } finally {
             synchronized(this) {
                 if (inFlight == flight) inFlight = null
@@ -54,16 +66,19 @@ object LiveFeed {
         }
     }
 
-    private fun load(now: Instant): LiveSnapshot {
-        val recent = freshEnough(now)
+    private fun load(now: Instant, slugs: List<String>, key: String): LiveSnapshot {
+        val recent = freshEnough(now, key)
         if (recent != null && Duration.between(fetchedAt, now) < Duration.ofSeconds(45)) {
             return LiveSnapshot(recent, failed = false)
         }
         var last = "unknown"
         repeat(8) { attempt ->
             try {
-                val fresh = parseLiveCalls(http(SAN_FRANCISCO)) + parseLiveCalls(http(REDWOOD_CITY))
+                val fresh = slugs.distinct().flatMap { slug ->
+                    parseLiveCalls(http("https://www.caltrain.com/gtfs/stops/$slug/predictions"))
+                }
                 cached = fresh
+                cacheKey = key
                 fetchedAt = now
                 Log.i("CaltrainWidget", "Live predictions ${fresh.size}")
                 return LiveSnapshot(fresh, failed = false)
@@ -73,13 +88,14 @@ object LiveFeed {
                 if (attempt < 7) Thread.sleep(1_000)
             }
         }
-        val fallback = freshEnough(now)
+        val fallback = freshEnough(now, key)
         return if (fallback != null) LiveSnapshot(fallback, failed = false) else LiveSnapshot(emptyList(), failed = true).also {
             Log.w("CaltrainWidget", "Live predictions unavailable: $last")
         }
     }
 
-    private fun freshEnough(now: Instant): List<LiveCall>? {
+    private fun freshEnough(now: Instant, key: String): List<LiveCall>? {
+        if (cacheKey != key) return null
         val hit = cached ?: return null
         return hit.takeIf { Duration.between(fetchedAt, now) < Duration.ofMinutes(5) }
     }

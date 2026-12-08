@@ -4,13 +4,11 @@ import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -45,7 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.arraylabs.caltrainwidget.data.BoardLoader
 import io.arraylabs.caltrainwidget.data.Here
+import io.arraylabs.caltrainwidget.data.StationChoice
 import io.arraylabs.caltrainwidget.schedule.Board
+import io.arraylabs.caltrainwidget.schedule.Station
+import io.arraylabs.caltrainwidget.schedule.Stations
 import io.arraylabs.caltrainwidget.schedule.Train
 import io.arraylabs.caltrainwidget.schedule.arriveLabel
 import io.arraylabs.caltrainwidget.schedule.clockLabel
@@ -67,6 +70,10 @@ fun HomeScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var located by remember { mutableStateOf(Here.canLocate(context)) }
     var background by remember { mutableStateOf(Here.allowsBackground(context)) }
+    var saved by remember { mutableStateOf(StationChoice.load(context)) }
+    var editing by remember { mutableStateOf(saved == null) }
+    var first by remember { mutableStateOf(saved?.first ?: Stations.sanFrancisco) }
+    var second by remember { mutableStateOf(saved?.second ?: Stations.redwoodCity) }
     val scope = rememberCoroutineScope()
     val backgroundPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -130,45 +137,89 @@ fun HomeScreen() {
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
-            Text(
-                text = board?.place?.let { "From ${it.title}" } ?: "San Francisco or Redwood City",
-                style = MaterialTheme.typography.titleMedium,
-            )
             when {
                 error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                board == null -> CircularProgressIndicator()
-                !located -> {
-                    Text("Allow location so the next two trains are from the station you're near.")
-                    Button(
-                        onClick = { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Allow location")
+                editing || saved == null -> {
+                    Text(
+                        text = "Choose your home and work stations.",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text("Home", style = MaterialTheme.typography.labelLarge)
+                    StationMenu(first) { first = it }
+                    Text("Work", style = MaterialTheme.typography.labelLarge)
+                    StationMenu(second) { second = it }
+                    if (first.id == second.id) {
+                        Text("Pick two different stations.")
+                    } else {
+                        Text(
+                            text = "At home the widget shows trains to ${second.short}. At work it shows trains to ${first.short}. Between them it shows one train each way.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    TextButton(
-                        onClick = { openLocationSettings(context) },
+                    Button(
+                        onClick = {
+                            StationChoice.save(context, first, second)
+                            saved = first to second
+                            editing = false
+                            tick++
+                        },
+                        enabled = first.id != second.id,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Open settings")
+                        Text(if (saved == null) "Use these stations" else "Save stations")
                     }
                 }
+                board == null -> CircularProgressIndicator()
                 else -> {
                     val shown = board!!
                     val place = shown.place
-                    Text(
-                        text = "${sourceLabel(shown)} · as of ${clockLabel(shown.now, shown.zone)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (place == null) {
-                        Text("Waiting for a location fix.")
+                    TextButton(
+                        onClick = { editing = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Change stations")
+                    }
+                    if (place == null || shown.boarding == null) {
+                        Text("Choose home and work.")
+                    } else if (shown.bothWays) {
+                        Text(
+                            text = "From ${shown.boarding.name}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "${sourceLabel(shown)} · as of ${clockLabel(shown.now, shown.zone)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        shown.legs.forEach { leg ->
+                            TrainCard("To ${leg.destination.short}", leg.train, shown, leg.destination.short)
+                        }
                     } else {
                         Text(
-                            text = "Next two trains to ${place.toward}",
+                            text = "${shown.boarding.short} → ${place.toward.short}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "${sourceLabel(shown)} · as of ${clockLabel(shown.now, shown.zone)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Next two trains to ${place.toward.name}",
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        TrainCard("Next", shown.trains.getOrNull(0), shown, place.toward)
-                        TrainCard("Following", shown.trains.getOrNull(1), shown, place.toward)
+                        TrainCard("Next", shown.legs.getOrNull(0)?.train, shown, place.toward.short)
+                        TrainCard("Following", shown.legs.getOrNull(1)?.train, shown, place.toward.short)
+                    }
+                    if (!located) {
+                        Text("Allow location so the direction follows where you are, including one train each way when you are between home and work.")
+                        Button(
+                            onClick = { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Allow location")
+                        }
                     }
                 }
             }
@@ -199,7 +250,7 @@ fun HomeScreen() {
                     Text("Allow location all the time")
                 }
                 Text(
-                    text = "The widget can then switch between San Francisco and Redwood City while the app is closed. Choose Allow all the time.",
+                    text = "The widget can then follow you between home and work while the app is closed. Choose Allow all the time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -255,11 +306,31 @@ private fun TrainCard(title: String, train: Train?, board: Board, station: Strin
     }
 }
 
-private fun openLocationSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
+@Composable
+private fun StationMenu(selected: Station, onSelect: (Station) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { open = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(selected.name)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+        ) {
+            Stations.all.forEach { station ->
+                DropdownMenuItem(
+                    text = { Text(station.name) },
+                    onClick = {
+                        onSelect(station)
+                        open = false
+                    },
+                )
+            }
+        }
     }
-    context.startActivity(intent)
 }
 
 private fun requestPin(context: Context) {

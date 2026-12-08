@@ -1,14 +1,14 @@
 # Caltrain
 
-The next two Caltrain departures from whichever of San Francisco (4th & King) or Redwood City you are closer to.
+The next two Caltrain departures between the two stations you choose.
 
-From San Francisco those are the next two trains toward Redwood City. From Redwood City they are the next two trains toward San Francisco. Times are in Pacific time, including weekends, holidays, and trips that run past midnight.
+On first open, pick a home station and a work station. At home the next trains go toward work, and at work they go toward home. Between them, for example in Belmont when home is San Francisco and work is Redwood City, the next train toward each station is shown. Times are in Pacific time, including weekends, holidays, and trips that run past midnight.
 
 ## Using it
 
-Open the app for the same two trains on a full screen. One of the ways to use it is a home-screen widget: long-press the home screen, choose Widgets, and add **Next two trains**. The app can pin that widget for you. Allow location, including all-the-time access, so the widget can switch stations while the app is closed.
+Open the app to choose the stations and see the trains. One of the ways to use it is a home-screen widget: long-press the home screen, choose Widgets, and add **Next two trains**. The app can pin that widget for you. Allow location, including all-the-time access, so the widget can switch between your two stations while the app is closed.
 
-The widget is a short board. The route reads **SF → RWC** or **RWC → SF**, and each train is one line with the departure, the arrival, how soon it leaves, and the train number.
+The widget is a short board. Station names are shortened, such as **SF → RWC**. Between home and work the two rows are labeled with those short names, one train each way.
 
 ## Live times
 
